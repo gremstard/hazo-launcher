@@ -1,0 +1,44 @@
+// Cloud Firestore security rules for HAZO player profiles (src/auth.gd).
+// Paste into Firebase console -> Firestore Database -> Rules -> Publish.
+//
+//   users/{uid}       {username, displayName}   only its owner reads/writes
+//   usernames/{name}  {uid}                     the claim that keeps usernames unique
+//
+// The launcher writes both in ONE commit. The rules make each depend on the
+// other (existsAfter/getAfter), so nobody can claim a username without it
+// being their profile's, or claim a second one: a username, once set, never
+// changes. Signed-in players can look a username up (friend requests will),
+// but nobody can LIST usernames - they stay private.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function validDisplay(d) {
+      return d.displayName is string
+          && d.displayName.size() >= 1 && d.displayName.size() <= 24;
+    }
+
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['username', 'displayName'])
+          && validDisplay(request.resource.data)
+          && getAfter(/databases/$(db)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
+      // The display name can change later; the username cannot.
+      allow update: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['username', 'displayName'])
+          && request.resource.data.username == resource.data.username
+          && validDisplay(request.resource.data);
+    }
+
+    match /usernames/{name} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null
+          && name.matches('^[a-z0-9_]{3,16}$')
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && !exists(/databases/$(db)/documents/users/$(request.auth.uid))
+          && getAfter(/databases/$(db)/documents/users/$(request.auth.uid)).data.username == name;
+    }
+  }
+}

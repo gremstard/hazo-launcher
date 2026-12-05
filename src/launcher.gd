@@ -53,7 +53,7 @@ func _ready() -> void:
 	_on_self_update()
 
 
-## Dev: `--windowed -- --shot=<png> --screen=main|signin|email` draws that
+## Dev: `--windowed -- --shot=<png> --screen=main|signin|email|profile` draws that
 ## screen, saves it and quits (checking the look without signing in). Pass
 ## --windowed: the project starts full screen otherwise.
 func _shot_args() -> Dictionary:
@@ -74,6 +74,8 @@ func _take_shot(args: Dictionary) -> void:
 			_show_sign_in()
 		"email":
 			_show_email()
+		"profile":
+			_show_profile()
 		_:
 			auth.display_name = "Player"
 			auth.uid = "x"
@@ -103,8 +105,7 @@ func _after_update() -> void:
 	_show_status_only()
 	_set_status("Signing in", -1.0)
 	if await auth.restore(self):
-		_show_main()
-		_prepare()
+		_ensure_profile()
 	else:
 		_show_sign_in()
 
@@ -225,10 +226,10 @@ func _show_email() -> void:
 	var email := _field("Email")
 	var password := _field("Password")
 	password.secret = true
-	var name := _field("Name (new account)")
+	# No name here: every account picks a username and display name next
+	# (_show_profile), Google or email alike.
 	_box.add_child(email)
 	_box.add_child(password)
-	_box.add_child(name)
 	# The one warning the user asked for (2026-12-05).
 	_box.add_child(_label("⚠  No password reset", 12, WARN))
 	var row := HBoxContainer.new()
@@ -236,7 +237,7 @@ func _show_email() -> void:
 	var go := func(create: bool):
 		_hook_auth()
 		_set_status("Signing in", -1.0)
-		auth.email_sign_in(self, email.text.strip_edges(), password.text, create, name.text)
+		auth.email_sign_in(self, email.text.strip_edges(), password.text, create)
 	var a := _button("Sign in", go.bind(false), 16)
 	var b := _button("Create", go.bind(true), 16)
 	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -255,8 +256,56 @@ func _hook_auth() -> void:
 
 
 func _on_signed_in() -> void:
-	_show_main()
-	_prepare()
+	_ensure_profile()
+
+
+# ---------------------------------------------------------------- profile
+## Every account needs a username and a display name before Play (user,
+## 2026-12-05). A saved profile carries an offline launch; without one the
+## profile screen shows and saving says what is wrong.
+func _ensure_profile() -> void:
+	_show_status_only()
+	_set_status("Profile", -1.0)
+	var r := await auth.load_profile(self)
+	if r == "ok" or (r in ["offline", "error"] and auth.has_profile()):
+		_show_main()
+		_prepare()
+	else:
+		_show_profile()
+
+
+func _show_profile() -> void:
+	_clear()
+	_title()
+	_account.visible = false
+	var user := _field("Username  (private)")
+	user.max_length = HazoAuth.USERNAME_MAX
+	# Typing is cleaned as it goes (lower case, a-z 0-9 _), so what you see
+	# is what you get - no error after the fact.
+	user.text_changed.connect(func(t: String):
+		var c := HazoAuth.clean_username(t)
+		if c != t:
+			var caret := user.caret_column - (t.length() - c.length())
+			user.text = c
+			user.caret_column = clampi(caret, 0, c.length()))
+	var shown := _field("Display name")
+	shown.max_length = HazoAuth.DISPLAY_MAX
+	_box.add_child(user)
+	_box.add_child(shown)
+	var save := func():
+		_set_status("Saving", -1.0)
+		var why := await auth.create_profile(self, user.text, shown.text)
+		if why.is_empty():
+			_show_main()
+			_prepare()
+		else:
+			_set_status(why, -2.0)
+	_box.add_child(_button("Continue", save, 18))
+	_box.add_child(_button("Sign out", func():
+		auth.sign_out()
+		_show_sign_in(), 13, true))
+	_progress_row()
+	user.grab_focus.call_deferred()
 
 
 # ---------------------------------------------------------- get the game

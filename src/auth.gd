@@ -14,6 +14,13 @@
 ##
 ## The refresh token is kept encrypted (key from this machine's id), so the
 ## player stays signed in between launches.
+##
+## After the first sign-in the player picks a PROFILE (user, 2026-12-05):
+## a username - private, unique, what friend requests will use - and a
+## display name, what other players see. The Google/email account's own name
+## is never shown. Profiles live in Cloud Firestore (same Firebase project),
+## read and written over its REST API with the player's ID token; the
+## security rules that keep usernames unique are in DESIGN.md §10.3.
 class_name HazoAuth
 extends Node
 
@@ -23,6 +30,12 @@ const ID := "https://identitytoolkit.googleapis.com/v1/accounts:%s?key=%s"
 const TOKEN := "https://securetoken.googleapis.com/v1/token?key=%s"
 const PORTS := [47821, 47822, 47823, 47824, 47825]
 const FIREBASE_JS := "https://www.gstatic.com/firebasejs/10.14.1/"
+const FIRESTORE := "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents"
+## Usernames: lower case letters, digits and _, 3-16 long. Lower case only so
+## "Ash" and "ash" can't be two people. The Firestore rules check the same.
+const USERNAME_MIN := 3
+const USERNAME_MAX := 16
+const DISPLAY_MAX := 24
 
 signal signed_in
 signal failed(reason: String)
@@ -33,6 +46,8 @@ var display_name := ""
 var email := ""
 var id_token := ""
 var refresh_token := ""
+## Private: never sent to the game or shown to other players.
+var username := ""
 
 var _servers: Array[TCPServer] = []
 var _clients: Array = []      # [StreamPeerTCP, buffer]
@@ -58,7 +73,8 @@ func is_signed_in() -> bool:
 
 
 ## The environment the game gets (the game uses the name now; servers will
-## verify the token later).
+## verify the token later). The name is the profile's DISPLAY name; the
+## username stays in the launcher.
 func game_env() -> Dictionary:
 	return {"HAZO_ACCOUNT_NAME": display_name, "HAZO_ACCOUNT_ID": uid,
 			"HAZO_ID_TOKEN": id_token}
@@ -78,6 +94,7 @@ func restore(host: Node) -> bool:
 	uid = d.get("uid", "")
 	display_name = d.get("name", "")
 	email = d.get("email", "")
+	username = d.get("username", "")
 	if refresh_token.is_empty():
 		return false
 	var r := await _refresh(host)
@@ -91,6 +108,7 @@ func sign_out() -> void:
 	uid = ""
 	display_name = ""
 	email = ""
+	username = ""
 	id_token = ""
 	refresh_token = ""
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
@@ -100,7 +118,7 @@ func _save() -> void:
 	var f := FileAccess.open_encrypted_with_pass(SAVE, FileAccess.WRITE, _key())
 	if f != null:
 		f.store_string(JSON.stringify({"refresh": refresh_token, "uid": uid,
-				"name": display_name, "email": email}))
+				"name": display_name, "email": email, "username": username}))
 
 
 ## Machine-bound key. Some platforms have no unique id: then a random key
@@ -137,19 +155,139 @@ func _refresh(host: Node) -> String:
 	return "ok"
 
 
+## Only the email: the display name comes from the profile, never from the
+## Google account (load_profile).
 func _lookup(host: Node) -> void:
 	var r := await Http.post_json(host, ID % ["lookup", config.apiKey], {"idToken": id_token})
 	if r.ok and r.data is Dictionary and not r.data.get("users", []).is_empty():
 		var u: Dictionary = r.data.users[0]
-		display_name = u.get("displayName", display_name)
 		email = u.get("email", email)
-	if display_name.is_empty():
-		display_name = email.get_slice("@", 0)
+
+
+# ------------------------------------------------------------------ profile
+func has_profile() -> bool:
+	return not username.is_empty() and not display_name.is_empty()
+
+
+func _fs() -> String:
+	return FIRESTORE % config.get("projectId", "")
+
+
+func _bearer() -> PackedStringArray:
+	return PackedStringArray(["Authorization: Bearer " + id_token,
+			"Content-Type: application/json"])
+
+
+## Reads users/{uid}. "ok" (profile loaded), "missing" (never made one),
+## "offline" (no network: the saved profile stands), or "error".
+func load_profile(host: Node) -> String:
+	var r := await Http.fetch_json(host, "%s/users/%s" % [_fs(), uid], _bearer())
+	if r.code == 0:
+		return "offline"
+	if r.code == 404:
+		# Firestore says 404 both for "no such document" and "no database";
+		# the second one's message is about the database.
+		if _firestore_message(r.data).contains("database"):
+			return "error"
+		username = ""
+		return "missing"
+	if not r.ok or not (r.data is Dictionary):
+		return "error"
+	var f: Dictionary = r.data.get("fields", {})
+	username = str(f.get("username", {}).get("stringValue", ""))
+	display_name = str(f.get("displayName", {}).get("stringValue", ""))
+	_save()
+	return "ok" if has_profile() else "missing"
+
+
+## Lower case, only [a-z0-9_]: what the username field turns typing into.
+static func clean_username(text: String) -> String:
+	var out := ""
+	for c in text.to_lower():
+		if (c >= "a" and c <= "z") or (c >= "0" and c <= "9") or c == "_":
+			out += c
+	return out.substr(0, USERNAME_MAX)
+
+
+## Display names may be anything printable; control characters and runs of
+## spaces go.
+static func clean_display_name(text: String) -> String:
+	var out := ""
+	for c in text:
+		if c.unicode_at(0) >= 32 and c.unicode_at(0) != 127:
+			out += c
+	while out.contains("  "):
+		out = out.replace("  ", " ")
+	return out.strip_edges().substr(0, DISPLAY_MAX)
+
+
+## Claims the username and writes the profile in ONE commit, so a username
+## can't be half-taken. Returns "" on success, else a couple of words.
+func create_profile(host: Node, p_username: String, p_display: String) -> String:
+	var u := clean_username(p_username)
+	var d := clean_display_name(p_display)
+	if u.length() < USERNAME_MIN:
+		return "Username too short"
+	if d.is_empty():
+		return "Display name"
+	# Taken? (A get, so the reply is a clear yes/no; the commit's precondition
+	# still guards the race between two people picking it at once.)
+	var look := await Http.fetch_json(host, "%s/usernames/%s" % [_fs(), u], _bearer())
+	if look.code == 0:
+		return "Offline"
+	if look.ok:
+		return "Username taken"
+	var root := "projects/%s/databases/(default)/documents" % config.get("projectId", "")
+	var body := {"writes": [
+		{"update": {"name": "%s/usernames/%s" % [root, u],
+				"fields": {"uid": {"stringValue": uid}}},
+		 "currentDocument": {"exists": false}},
+		{"update": {"name": "%s/users/%s" % [root, uid],
+				"fields": {"username": {"stringValue": u}, "displayName": {"stringValue": d}}},
+		 "currentDocument": {"exists": false}},
+	]}
+	var r := await Http.fetch_json(host, "%s:commit" % _fs(), _bearer(),
+			HTTPClient.METHOD_POST, JSON.stringify(body))
+	if r.code == 0:
+		return "Offline"
+	if not r.ok:
+		var st := _firestore_status(r.data)
+		if st in ["FAILED_PRECONDITION", "ALREADY_EXISTS"]:
+			return "Username taken"
+		push_warning("Profile commit: %d %s" % [r.code, _firestore_message(r.data)])
+		return "Couldn't save"
+	username = u
+	display_name = d
+	_save()
+	# Also the Auth account's own name, so the ID token a server will check
+	# later carries the display name, not the Google one. Not fatal.
+	var up := await Http.post_json(host, ID % ["update", config.apiKey],
+			{"idToken": id_token, "displayName": d, "returnSecureToken": true})
+	if up.ok and up.data is Dictionary:
+		id_token = up.data.get("idToken", id_token)
+		refresh_token = up.data.get("refreshToken", refresh_token)
+		_save()
+	return ""
+
+
+static func _firestore_status(data) -> String:
+	if data is Array and not data.is_empty():
+		data = data[0]
+	if data is Dictionary:
+		return str(data.get("error", {}).get("status", ""))
+	return ""
+
+
+static func _firestore_message(data) -> String:
+	if data is Array and not data.is_empty():
+		data = data[0]
+	if data is Dictionary:
+		return str(data.get("error", {}).get("message", ""))
+	return ""
 
 
 # ------------------------------------------------------------ email/password
-func email_sign_in(host: Node, p_email: String, password: String, create: bool,
-		name := "") -> void:
+func email_sign_in(host: Node, p_email: String, password: String, create: bool) -> void:
 	var r := await Http.post_json(host, ID % ["signUp" if create else "signInWithPassword",
 			config.apiKey], {"email": p_email, "password": password, "returnSecureToken": true})
 	if not r.ok:
@@ -159,12 +297,6 @@ func email_sign_in(host: Node, p_email: String, password: String, create: bool,
 	refresh_token = r.data.get("refreshToken", "")
 	uid = r.data.get("localId", "")
 	email = p_email
-	if create and not name.strip_edges().is_empty():
-		var u := await Http.post_json(host, ID % ["update", config.apiKey],
-				{"idToken": id_token, "displayName": name.strip_edges(), "returnSecureToken": true})
-		if u.ok:
-			id_token = u.data.get("idToken", id_token)
-			refresh_token = u.data.get("refreshToken", refresh_token)
 	await _lookup(host)
 	_save()
 	signed_in.emit()
@@ -255,7 +387,6 @@ func _handle(peer: StreamPeerTCP, head: String, body: String) -> void:
 			_stop_server()
 			refresh_token = d["refreshToken"]
 			uid = d.get("uid", "")
-			display_name = d.get("name", "")
 			email = d.get("email", "")
 			# Trade the browser's token for our own: proves it came from Google.
 			if await _refresh(get_parent()) == "ok":
@@ -311,7 +442,7 @@ document.getElementById('b').onclick=async()=>{
     const r=await firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider());
     const u=r.user;
     await fetch('/done?s=%s',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({refreshToken:u.refreshToken,uid:u.uid,name:u.displayName||'',email:u.email||''})});
+      body:JSON.stringify({refreshToken:u.refreshToken,uid:u.uid,email:u.email||''})});
     document.body.innerHTML='<h1 style="font-size:64px">&#10003;</h1>';
     setTimeout(()=>window.close(),900);
   }catch(e){m.textContent=e.code||String(e);}

@@ -1,0 +1,2 @@
+- New logo.
+- Pick a username (private, for friend requests) and a display name (what other players see) after signing in. Your Google or email name isn't used.
