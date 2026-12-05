@@ -155,4 +155,62 @@ func launch(project: String, env: Dictionary, extra_args := PackedStringArray())
 		OS.set_environment(k, str(env[k]))
 	var args := PackedStringArray(["--path", project])
 	args.append_array(extra_args)
-	return OS.create_process(executable(), args)
+	return OS.create_process(game_executable(project), args)
+
+
+## The game runs as HAZO, not as Godot (user, 2026-12-06: "the game still
+## says godot in a lot of places" - the menu bar, the Dock, "Quit Godot",
+## the process). A copy of the engine named for the game, made once per
+## engine version:
+##   macOS    HAZO.app: the bundle renamed (name, executable, identifier),
+##            the game's logo as its icon, re-signed ad hoc - editing the
+##            bundle breaks the Foundation's signature, and Apple silicon
+##            runs nothing unsigned.
+##   Windows  HAZO.exe beside the engine; Linux HAZO.
+## Anything failing falls back to the engine itself: the game still runs.
+const GAME_NAME := "HAZO"
+
+
+func game_executable(project: String) -> String:
+	match OS.get_name():
+		"macOS":
+			var app := dir.path_join(GAME_NAME + ".app")
+			var exe := app.path_join("Contents/MacOS/" + GAME_NAME)
+			if FileAccess.file_exists(exe) or _make_mac_app(app, project):
+				return exe
+		"Windows":
+			var exe := dir.path_join(GAME_NAME + ".exe")
+			if FileAccess.file_exists(exe) or DirAccess.copy_absolute(executable(), exe) == OK:
+				return exe
+		_:
+			var exe := dir.path_join(GAME_NAME)
+			if FileAccess.file_exists(exe) or DirAccess.copy_absolute(executable(), exe) == OK:
+				OS.execute("chmod", ["+x", exe])
+				return exe
+	return executable()
+
+
+func _make_mac_app(app: String, project: String) -> bool:
+	var src := dir.path_join("Godot.app")
+	var tmp := app + ".tmp"
+	OS.execute("/bin/rm", ["-rf", tmp])
+	if OS.execute("/usr/bin/ditto", [src, tmp]) != 0:
+		return false
+	var plist := tmp.path_join("Contents/Info.plist")
+	var ok := OS.execute("/bin/mv", [tmp.path_join("Contents/MacOS/Godot"),
+			tmp.path_join("Contents/MacOS/" + GAME_NAME)]) == 0
+	for kv in [["CFBundleName", GAME_NAME], ["CFBundleDisplayName", GAME_NAME],
+			["CFBundleExecutable", GAME_NAME], ["CFBundleIdentifier", "com.gremstard.hazo"]]:
+		ok = ok and OS.execute("/usr/bin/plutil", ["-replace", kv[0], "-string", kv[1], plist]) == 0
+	# The game's own logo, from its source, as the Dock icon.
+	var logo := project.path_join("assets/hazologo.png")
+	if ok and FileAccess.file_exists(logo):
+		var icns := tmp.path_join("Contents/Resources/HAZO.icns")
+		if OS.execute("/usr/bin/sips", ["-s", "format", "icns", "-z", "512", "512", logo, "--out", icns]) == 0:
+			OS.execute("/usr/bin/plutil", ["-replace", "CFBundleIconFile", "-string", "HAZO.icns", plist])
+	ok = ok and OS.execute("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", tmp]) == 0
+	ok = ok and OS.execute("/bin/mv", [tmp, app]) == 0
+	if not ok:
+		OS.execute("/bin/rm", ["-rf", tmp])
+		push_warning("Couldn't make %s; running the engine as it is" % app)
+	return ok

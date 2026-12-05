@@ -3,6 +3,8 @@
 //
 //   users/{uid}       {username, displayName}   only its owner reads/writes
 //   usernames/{name}  {uid}                     the claim that keeps usernames unique
+//   displaynames/{key} {uid}                    the same for display names, by
+//                                               the name in lower case (2026-12-06)
 //
 // The launcher writes both in ONE commit. The rules make each depend on the
 // other (existsAfter/getAfter), so nobody can claim a username without it
@@ -15,7 +17,8 @@ service cloud.firestore {
 
     function validDisplay(d) {
       return d.displayName is string
-          && d.displayName.size() >= 1 && d.displayName.size() <= 24;
+          && d.displayName.size() >= 1 && d.displayName.size() <= 24
+          && !d.displayName.matches('.*/.*');
     }
 
     match /users/{uid} {
@@ -23,12 +26,27 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['username', 'displayName'])
           && validDisplay(request.resource.data)
-          && getAfter(/databases/$(db)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
+          && getAfter(/databases/$(db)/documents/usernames/$(request.resource.data.username)).data.uid == uid
+          && getAfter(/databases/$(db)/documents/displaynames/$(request.resource.data.displayName.lower())).data.uid == uid;
       // The display name can change later; the username cannot.
       allow update: if request.auth != null && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['username', 'displayName'])
           && request.resource.data.username == resource.data.username
-          && validDisplay(request.resource.data);
+          && validDisplay(request.resource.data)
+          && getAfter(/databases/$(db)/documents/displaynames/$(request.resource.data.displayName.lower())).data.uid == uid;
+    }
+
+    // A display name is claimed by whoever's profile carries it (any case).
+    // The owner can let go of one their profile no longer carries.
+    match /displaynames/{key} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && getAfter(/databases/$(db)/documents/users/$(request.auth.uid)).data.displayName.lower() == key;
+      allow delete: if request.auth != null
+          && resource.data.uid == request.auth.uid
+          && getAfter(/databases/$(db)/documents/users/$(request.auth.uid)).data.displayName.lower() != key;
     }
 
     match /usernames/{name} {

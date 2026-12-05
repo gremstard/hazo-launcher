@@ -197,7 +197,22 @@ func load_profile(host: Node) -> String:
 	username = str(f.get("username", {}).get("stringValue", ""))
 	display_name = str(f.get("displayName", {}).get("stringValue", ""))
 	_save()
+	if has_profile():
+		_claim_display_name(host)
 	return "ok" if has_profile() else "missing"
+
+
+## Profiles made before display names were unique hold no claim: take it
+## now if it's free, so nobody new can pick the same name. Best effort, in
+## the background - a name already claimed by someone else just stays.
+func _claim_display_name(host: Node) -> void:
+	var dk := display_key(display_name)
+	if dk.is_empty():
+		return
+	var root := "projects/%s/databases/(default)/documents" % config.get("projectId", "")
+	var body := {"writes": [{"update": {"name": "%s/displaynames/%s" % [root, dk],
+			"fields": {"uid": {"stringValue": uid}}}, "currentDocument": {"exists": false}}]}
+	Http.fetch_json(host, "%s:commit" % _fs(), _bearer(), HTTPClient.METHOD_POST, JSON.stringify(body))
 
 
 ## Lower case, only [a-z0-9_]: what the username field turns typing into.
@@ -214,11 +229,24 @@ static func clean_username(text: String) -> String:
 static func clean_display_name(text: String) -> String:
 	var out := ""
 	for c in text:
-		if c.unicode_at(0) >= 32 and c.unicode_at(0) != 127:
+		# No "/": the name, lower-cased, is the key of its claim document
+		# (display_key), and Firestore keys can't hold one.
+		if c.unicode_at(0) >= 32 and c.unicode_at(0) != 127 and c != "/":
 			out += c
 	while out.contains("  "):
 		out = out.replace("  ", " ")
 	return out.strip_edges().substr(0, DISPLAY_MAX)
+
+
+## Display names are unique too (user, 2026-12-06: "detect if a display
+## name was taken on setting it"), case-blind: "Riz" and "riz" are the same
+## name. Claimed like usernames, at displaynames/{display_key} - see
+## firestore.rules.
+static func display_key(d: String) -> String:
+	var k := clean_display_name(d).to_lower()
+	if k in [".", ".."] or (k.begins_with("__") and k.ends_with("__")):
+		return ""
+	return k
 
 
 ## Claims the username and writes the profile in ONE commit, so a username
@@ -237,9 +265,20 @@ func create_profile(host: Node, p_username: String, p_display: String) -> String
 		return "Offline"
 	if look.ok:
 		return "Username taken"
+	var dk := display_key(d)
+	if dk.is_empty():
+		return "Display name"
+	var dlook := await Http.fetch_json(host, "%s/displaynames/%s" % [_fs(), dk.uri_encode()], _bearer())
+	if dlook.code == 0:
+		return "Offline"
+	if dlook.ok:
+		return "Display name taken"
 	var root := "projects/%s/databases/(default)/documents" % config.get("projectId", "")
 	var body := {"writes": [
 		{"update": {"name": "%s/usernames/%s" % [root, u],
+				"fields": {"uid": {"stringValue": uid}}},
+		 "currentDocument": {"exists": false}},
+		{"update": {"name": "%s/displaynames/%s" % [root, dk],
 				"fields": {"uid": {"stringValue": uid}}},
 		 "currentDocument": {"exists": false}},
 		{"update": {"name": "%s/users/%s" % [root, uid],
@@ -253,7 +292,9 @@ func create_profile(host: Node, p_username: String, p_display: String) -> String
 	if not r.ok:
 		var st := _firestore_status(r.data)
 		if st in ["FAILED_PRECONDITION", "ALREADY_EXISTS"]:
-			return "Username taken"
+			# Someone took one of them between the look and the commit.
+			var again := await Http.fetch_json(host, "%s/usernames/%s" % [_fs(), u], _bearer())
+			return "Username taken" if again.ok else "Display name taken"
 		push_warning("Profile commit: %d %s" % [r.code, _firestore_message(r.data)])
 		return "Couldn't save"
 	username = u

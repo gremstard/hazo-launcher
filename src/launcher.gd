@@ -21,6 +21,7 @@ var auth: HazoAuth
 var updater: Node
 var sync: GameSync
 var engine: EngineGodot
+var _ver: Label
 
 var _test := false
 var _ready_to_play := false
@@ -120,7 +121,10 @@ func _build_frame() -> void:
 	_box.add_theme_constant_override("separation", 12)
 	centre.add_child(_box)
 
-	var ver := _label(HazoVersion.pretty(), 12, DIM)
+	# The launcher's own number alone read as the GAME's (user, 2026-12-06:
+	# "How are we still on 0.1?"). Both, named: the game's once it's here.
+	var ver := _label("Launcher " + HazoVersion.pretty(), 12, DIM)
+	_ver = ver
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	ver.position = Vector2(14, -26)
 	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -193,7 +197,7 @@ func _show_status_only() -> void:
 func _show_main() -> void:
 	_clear()
 	_title()
-	_play = _button("Play", _on_play, 22)
+	_play = _button("Launch", _on_play, 22)   # "Play" until 2026-12-06 (user)
 	_play.custom_minimum_size.y = 58
 	_play.disabled = not _ready_to_play
 	_box.add_child(_play)
@@ -322,6 +326,7 @@ func _prepare() -> void:
 		_finish_test(1)
 		return
 	engine = EngineGodot.new(str(recipe.get("version", "")), ENGINES_DIR)
+	_show_game_version()
 	engine.progress.connect(_on_progress)
 	if not await engine.ensure(self):
 		_set_status("Engine download failed", -2.0)
@@ -339,6 +344,20 @@ func _prepare() -> void:
 		_play.disabled = false
 	if _test:
 		_on_play()
+
+
+## "HAZO Δ.3.0   ·   Launcher 0.2", from the game source's project.godot.
+func _show_game_version() -> void:
+	var cfg := ConfigFile.new()
+	if _ver == null or cfg.load(sync.src.path_join("project.godot")) != OK:
+		return
+	var v := str(cfg.get_value("application", "config/version", ""))
+	var p := v.split(".")
+	var stages := {"delta": "Δ", "beta": "β", "alpha": "α", "omega": "Ω"}
+	if p.size() == 3 and stages.has(p[0]):
+		v = "%s.%s.%s" % [stages[p[0]], p[1], p[2]]
+	if not v.is_empty():
+		_ver.text = "HAZO %s   ·   Launcher %s" % [v, HazoVersion.pretty()]
 
 
 func _on_play() -> void:
