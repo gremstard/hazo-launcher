@@ -1,44 +1,45 @@
 {
   "game": "HAZO Launcher",
-  "latest": "delta.0.0",
+  "version": "0.1",
+  "latest": "delta.0.1",
   "released": "2026-12-05",
-  "page": "https://github.com/gremstard/hazo-launcher/releases/tag/delta.0.0",
+  "page": "https://github.com/gremstard/hazo-launcher/releases/tag/0.1",
   "builds": {
     "linux-arm64": {
-      "file": "HAZO-Launcher-delta.0.0-linux-arm64.tar.gz",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-linux-arm64.tar.gz",
-      "sha256": "c24be680184bd91d97eb7310abda2389ba68d37126eb2f42c45f0856e758f383",
-      "size": 27850816
+      "file": "HAZO-Launcher-0.1-linux-arm64.tar.gz",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/0.1/HAZO-Launcher-0.1-linux-arm64.tar.gz",
+      "sha256": "7d5e662638685b669cb883a8526afea9b1add0ca400aeb7b646ff627f434a3a3",
+      "size": 27862952
     },
     "linux-x64": {
-      "file": "HAZO-Launcher-delta.0.0-linux-x64.tar.gz",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-linux-x64.tar.gz",
-      "sha256": "7ce652d6b0fdedd5e861311f54773a6628b37559ce6ebe08951628debb42f0a2",
-      "size": 28686342
+      "file": "HAZO-Launcher-0.1-linux-x64.tar.gz",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/0.1/HAZO-Launcher-0.1-linux-x64.tar.gz",
+      "sha256": "a17470c44d5298d72b216eb1568d9c313f0972e6ada85b4abe153b5d8d5c077c",
+      "size": 28691556
     },
     "macos-apple-silicon": {
-      "file": "HAZO-Launcher-delta.0.0-macos-apple-silicon.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-macos-apple-silicon.zip",
-      "sha256": "7ecb2340b8cdcda0abc95572436dc3ea3ce76e6b36c801206f322446e32776d2",
-      "size": 28977913
+      "file": "HAZO-Launcher-0.1-macos-apple-silicon.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/0.1/HAZO-Launcher-0.1-macos-apple-silicon.zip",
+      "sha256": "fd0bbc975bff2919fe6c4c5d9587b460205331fc75ef0b209aaa272320d83f54",
+      "size": 29016858
     },
     "macos-intel": {
-      "file": "HAZO-Launcher-delta.0.0-macos-intel.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-macos-intel.zip",
-      "sha256": "71246109285f1d65129939e95a4d6db768501a79aa2b6c8396c9abdc524a4419",
-      "size": 32406607
+      "file": "HAZO-Launcher-0.1-macos-intel.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/0.1/HAZO-Launcher-0.1-macos-intel.zip",
+      "sha256": "baf1defb96a91e83441921b039f20540699e56fb5d675ab4fcf047b6c3a95d46",
+      "size": 32445562
     },
     "windows-arm64": {
-      "file": "HAZO-Launcher-delta.0.0-windows-arm64.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-windows-arm64.zip",
-      "sha256": "60ac7b0d118f274011dde8262b4ae57748a71f683ceefb5ae2754939a49611fc",
-      "size": 29379187
+      "file": "HAZO-Launcher-0.1-windows-arm64.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/0.1/HAZO-Launcher-0.1-windows-arm64.zip",
+      "sha256": "917e999fed5748c70a5394959eab05bbc7d0c6eabbe7edffc7fc6b4d2fb50b27",
+      "size": 29394009
     },
     "windows-x64": {
-      "file": "HAZO-Launcher-delta.0.0-windows-x64.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-windows-x64.zip",
-      "sha256": "5450e39b38681ef9ef735c35fb353d70a3233cf8d70c5e055f98785b7845df23",
-      "size": 38369178
+      "file": "HAZO-Launcher-0.1-windows-x64.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/0.1/HAZO-Launcher-0.1-windows-x64.zip",
+      "sha256": "23948f3aea6ebdf7055d71a552484b7e22dc59fad906534daf25c6fe609721c0",
+      "size": 38384398
     }
   }
 }
