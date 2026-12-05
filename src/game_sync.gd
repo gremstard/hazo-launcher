@@ -176,3 +176,63 @@ func _save() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var f := FileAccess.open(dir.path_join("state.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(state))
+
+
+# ---------------------------------------------------------------- manage
+## Launcher Manage page (2026-12-06). Forgets the copy: the next update()
+## downloads it whole and the engine imports it again. Removing the files
+## is `remove_tree(dir)`, run off the main thread by the caller.
+func forget() -> void:
+	state = {}
+
+
+## The game's version as its source says ("delta.7.3"), "" if not here.
+func game_version() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(src.path_join("project.godot")) != OK:
+		return ""
+	return str(cfg.get_value("application", "config/version", ""))
+
+
+## Deletes a folder and everything in it. Plain files only: links are
+## removed, not followed. Slow on big trees - call it from a Thread.
+static func remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		DirAccess.remove_absolute(path)
+		return
+	d.include_hidden = true
+	d.list_dir_begin()
+	var n := d.get_next()
+	while n != "":
+		var p := path.path_join(n)
+		if d.current_is_dir() and not d.is_link(p):
+			remove_tree(p)
+		else:
+			DirAccess.remove_absolute(p)
+		n = d.get_next()
+	d.list_dir_end()
+	DirAccess.remove_absolute(path)
+
+
+## Bytes under a folder. Call it from a Thread.
+static func tree_size(path: String) -> int:
+	var d := DirAccess.open(path)
+	if d == null:
+		return 0
+	d.include_hidden = true
+	var total := 0
+	d.list_dir_begin()
+	var n := d.get_next()
+	while n != "":
+		var p := path.path_join(n)
+		if d.current_is_dir():
+			if not d.is_link(p):
+				total += tree_size(p)
+		else:
+			var f := FileAccess.open(p, FileAccess.READ)
+			if f != null:
+				total += f.get_length()
+		n = d.get_next()
+	d.list_dir_end()
+	return total

@@ -4,10 +4,15 @@ config_version=5
 [application]
 
 config/name="HAZO Launcher"
-config/version="0.2"
+config/version="1.1"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.png"
+boot_splash/bg_color=Color(0, 0, 0, 1)
+boot_splash/show_image=true
+boot_splash/image="res://icon.png"
+boot_splash/stretch_mode=0
+boot_splash/use_filter=true
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HAZO Launcher"
 run/low_processor_mode=true

@@ -300,15 +300,79 @@ func create_profile(host: Node, p_username: String, p_display: String) -> String
 	username = u
 	display_name = d
 	_save()
-	# Also the Auth account's own name, so the ID token a server will check
-	# later carries the display name, not the Google one. Not fatal.
+	await _set_auth_name(host, d)
+	return ""
+
+
+## The Auth account's own name too, so the ID token a server will check
+## later carries the display name, not the Google one. Not fatal.
+func _set_auth_name(host: Node, d: String) -> void:
 	var up := await Http.post_json(host, ID % ["update", config.apiKey],
 			{"idToken": id_token, "displayName": d, "returnSecureToken": true})
 	if up.ok and up.data is Dictionary:
 		id_token = up.data.get("idToken", id_token)
 		refresh_token = up.data.get("refreshToken", refresh_token)
 		_save()
+
+
+## A new display name (launcher Account page, 2026-12-06). Unique ignoring
+## case, like create_profile. ONE commit: claim the new name, rewrite the
+## profile, let go of the old claim - firestore.rules checks each write
+## against the state after the others (getAfter). Returns "" or a couple of
+## words.
+func change_display_name(host: Node, p_display: String) -> String:
+	var d := clean_display_name(p_display)
+	var dk := display_key(d)
+	if d.is_empty() or dk.is_empty():
+		return "Display name"
+	if d == display_name:
+		return ""
+	if username.is_empty():
+		return "No profile"
+	var old_key := display_key(display_name)
+	# Who holds the new name, and the old one? (Rules refuse deleting a claim
+	# that isn't ours or isn't there, which would sink the whole commit.)
+	var new_holder := await _claim_holder(host, dk)
+	if new_holder == "?":
+		return "Offline"
+	if not new_holder.is_empty() and new_holder != uid:
+		return "Display name taken"
+	var old_holder := ""
+	if not old_key.is_empty() and old_key != dk:
+		old_holder = await _claim_holder(host, old_key)
+	var root := "projects/%s/databases/(default)/documents" % config.get("projectId", "")
+	var writes := []
+	if new_holder.is_empty():
+		writes.append({"update": {"name": "%s/displaynames/%s" % [root, dk],
+				"fields": {"uid": {"stringValue": uid}}}, "currentDocument": {"exists": false}})
+	writes.append({"update": {"name": "%s/users/%s" % [root, uid],
+			"fields": {"username": {"stringValue": username}, "displayName": {"stringValue": d}}},
+			"currentDocument": {"exists": true}})
+	if old_holder == uid:
+		writes.append({"delete": "%s/displaynames/%s" % [root, old_key]})
+	var r := await Http.fetch_json(host, "%s:commit" % _fs(), _bearer(),
+			HTTPClient.METHOD_POST, JSON.stringify({"writes": writes}))
+	if r.code == 0:
+		return "Offline"
+	if not r.ok:
+		if _firestore_status(r.data) in ["FAILED_PRECONDITION", "ALREADY_EXISTS"]:
+			return "Display name taken"     # claimed between the look and the commit
+		push_warning("Display name commit: %d %s" % [r.code, _firestore_message(r.data)])
+		return "Couldn't save"
+	display_name = d
+	_save()
+	await _set_auth_name(host, d)
 	return ""
+
+
+## The uid holding displaynames/{key}: "" if nobody, "?" if offline/unknown.
+func _claim_holder(host: Node, key: String) -> String:
+	var r := await Http.fetch_json(host, "%s/displaynames/%s" % [_fs(), key.uri_encode()], _bearer())
+	if r.code == 404:
+		return ""
+	if not r.ok or not (r.data is Dictionary):
+		return "?"
+	return str(r.data.get("fields", {}).get("uid", {}).get("stringValue", "?"))
 
 
 static func _firestore_status(data) -> String:

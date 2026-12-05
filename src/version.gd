@@ -57,3 +57,13 @@ static func numeric(v: String) -> String:
 ## How it is shown: as written ("0.1").
 static func pretty(v: String = current()) -> String:
 	return v
+
+
+## The GAME's version as people read it: "delta.7.3" -> "Δ.7.3" (the game's
+## HazoVersion.pretty, which the launcher doesn't have).
+static func pretty_game(v: String) -> String:
+	var p := v.split(".")
+	var stages := {"delta": "Δ", "beta": "β", "alpha": "α", "omega": "Ω"}
+	if p.size() == 3 and stages.has(p[0]):
+		return "%s.%s.%s" % [stages[p[0]], p[1], p[2]]
+	return v

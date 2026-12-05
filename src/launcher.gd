@@ -1,6 +1,23 @@
-## The launcher: self-update -> sign in -> get the game -> compile -> play.
-## DESIGN.md §10.3 in hazo-source. Labels, not explanations (§12): the
-## status line says one or two words, progress is a bar.
+## The launcher: self-update -> sign in -> get the game -> compile -> launch.
+## DESIGN.md §10.3 in hazo-source. Labels, not explanations (§12).
+##
+## Look (user, 2026-12-06): terminal style, white on black, monospace, square
+## corners, thin borders, hover inverts. Colour only where it means
+## something: the logo and title, Launch, and buttons that destroy things.
+## Five sections:
+##
+##   +--------+-----------------------+--------+
+##   |        |       (empty)         |Account |
+##   | Launch +-----------------------+Manage  |
+##   |        |  logo  HAZO  versions |Settings|
+##   | (bar   |  name  status         |        |
+##   | while  +-----------------------+        |
+##   | busy)  |       (empty)         |  Quit  |
+##   +--------+-----------------------+--------+
+##
+## Left: one tall Launch button; while anything downloads, updates or
+## compiles it IS the progress bar, filling bottom to top. Right: pages.
+## A page takes the whole middle (all three strips) until closed.
 ##
 ## HAZO_LAUNCHER_TEST=1 runs the whole game path headless with no sign-in
 ## and starts the game with --headless --quit-after, then exits with the
@@ -10,43 +27,72 @@ extends Control
 const GAME_REPO := "gremstard/hazo"
 const GAME_DIR := "user://games/hazo"
 const ENGINES_DIR := "user://engines"
+const SETTINGS := "user://launcher.cfg"
 
-const BG := Color(0.086, 0.094, 0.114)
-const PANEL := Color(0.13, 0.14, 0.17)
-const TEXT := Color(0.91, 0.91, 0.91)
-const DIM := Color(0.55, 0.56, 0.6)
-const WARN := Color(0.95, 0.72, 0.3)
+const BG := Color(0, 0, 0)
+const FG := Color(1, 1, 1)
+const DIM := Color(0.55, 0.55, 0.55)
+const LINE := Color(1, 1, 1, 0.22)
+## From the HAZO logo: its amber, its neon green, the launcher icon's blue.
+const AMBER := Color(1.0, 0.72, 0.16)
+const GREEN := Color(0.49, 1.0, 0.42)
+const RED := Color(1.0, 0.33, 0.3)
+const FONTS := ["Menlo", "SF Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "monospace"]
 
 var auth: HazoAuth
 var updater: Node
 var sync: GameSync
 var engine: EngineGodot
-var _ver: Label
 
 var _test := false
 var _ready_to_play := false
-var _box: VBoxContainer
-var _play: Button
+var _preparing := false
+## On the home screen with a profile (or a guest build): Launch may work.
+var _home := false
+var _busy := false
+var _pulse := false              # busy with no fraction to show
+var _game_ver := ""
+var _settings := ConfigFile.new()
+
+# The frame.
+var _launch: Button
 var _bar: ProgressBar
+var _bar_fill: StyleBoxFlat
+var _bar_text: Label
+var _strips: VBoxContainer
+var _box: VBoxContainer          # the middle strip's content
+var _page: PanelContainer
+var _page_title: Label
+var _page_box: VBoxContainer
+var _page_name := ""
+var _tabs := {}                  # page name -> its right-strip Button
 var _status: Label
-var _account: HBoxContainer
-var _account_name: Label
+var _ver: Label
+var _logo: Texture2D
 
 
 func _ready() -> void:
 	_test = OS.get_environment("HAZO_LAUNCHER_TEST") == "1"
 	RenderingServer.set_default_clear_color(BG)
+	_settings.load(SETTINGS)
+	theme = _make_theme()
 	_build_frame()
 	auth = HazoAuth.new()
 	add_child(auth)
+	sync = GameSync.new(GAME_REPO, GAME_DIR)
+	sync.progress.connect(_on_progress)
+	_game_ver = sync.game_version()
 	var shot := _shot_args()
 	if shot.has("shot"):
 		_take_shot(shot)
 		return
-	sync = GameSync.new(GAME_REPO, GAME_DIR)
-	sync.progress.connect(_on_progress)
+	if not _test:
+		_apply_window()
 	if _test:
 		_prepare()
+		return
+	if not _setting("check_updates", true):
+		_after_update()
 		return
 	updater = preload("res://src/self_update.gd").new()
 	add_child(updater)
@@ -54,9 +100,9 @@ func _ready() -> void:
 	_on_self_update()
 
 
-## Dev: `--windowed -- --shot=<png> --screen=main|signin|email|profile` draws that
-## screen, saves it and quits (checking the look without signing in). Pass
-## --windowed: the project starts full screen otherwise.
+## Dev: `--windowed -- --shot=<png> --screen=NAME` draws a screen, saves it
+## and quits (checking the look without signing in). Screens: main,
+## updating, signin, email, profile, account, manage, settings.
 func _shot_args() -> Dictionary:
 	var args := {}
 	for a in OS.get_cmdline_user_args():
@@ -70,19 +116,29 @@ func _take_shot(args: Dictionary) -> void:
 	# desktop of whoever is working.
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_size(Vector2i(1600, 900))
-	match args.get("screen", "main"):
+	var screen: String = args.get("screen", "main")
+	if not screen in ["signin", "email", "profile"]:
+		auth.display_name = "Player"
+		auth.username = "player"
+		auth.email = "player@example.com"
+		auth.uid = "x"
+	match screen:
 		"signin":
 			_show_sign_in()
 		"email":
 			_show_email()
 		"profile":
 			_show_profile()
-		_:
-			auth.display_name = "Player"
-			auth.uid = "x"
+		"updating":
 			_show_main()
-			_set_status("Compiling", 0.62)
-	await get_tree().create_timer(1.0).timeout
+			_set_status("Downloading", 0.42)
+		_:
+			_show_main()
+			_ready_to_play = true
+			_set_status("", -2.0)
+			if screen in ["account", "manage", "settings"]:
+				_open_page(screen)
+	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(args["shot"])
 	get_tree().quit()
 
@@ -95,7 +151,13 @@ func _on_self_update() -> void:
 		_after_update()
 		return
 	_show_status_only()
-	_set_status(updater.message, updater.progress if updater.state == updater.State.DOWNLOADING else -1.0)
+	var st: int = updater.state
+	var f := -1.0
+	if st == updater.State.DOWNLOADING:
+		f = updater.progress
+	elif st in [updater.State.MANUAL, updater.State.FAILED]:
+		f = -2.0
+	_set_status(updater.message, f)
 
 
 func _after_update() -> void:
@@ -113,120 +175,202 @@ func _after_update() -> void:
 
 # ------------------------------------------------------------------ frame
 func _build_frame() -> void:
-	var centre := CenterContainer.new()
-	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(centre)
-	_box = VBoxContainer.new()
-	_box.custom_minimum_size = Vector2(380, 0)
-	_box.add_theme_constant_override("separation", 12)
-	centre.add_child(_box)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	margin.add_child(row)
 
-	# The launcher's own number alone read as the GAME's (user, 2026-12-06:
-	# "How are we still on 0.1?"). Both, named: the game's once it's here.
-	var ver := _label("Launcher " + HazoVersion.pretty(), 12, DIM)
-	_ver = ver
-	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	ver.position = Vector2(14, -26)
-	ver.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	add_child(ver)
+	# Left: Launch, or the progress bar while busy.
+	var left := Control.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 0.15
+	row.add_child(left)
+	_launch = _button("Launch", _on_play, GREEN, 17)
+	_launch.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_launch.disabled = true
+	left.add_child(_launch)
+	_bar = ProgressBar.new()
+	_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bar.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
+	_bar.show_percentage = false
+	_bar.add_theme_stylebox_override("background", _box_style(BG, FG, 1))
+	_bar_fill = _box_style(GREEN, GREEN, 0)
+	_bar.add_theme_stylebox_override("fill", _bar_fill)
+	_bar.visible = false
+	left.add_child(_bar)
+	_bar_text = _label("", 13, FG)
+	_bar_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bar_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bar_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_bar_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bar_text.add_theme_color_override("font_outline_color", BG)
+	_bar_text.add_theme_constant_override("outline_size", 8)
+	_bar_text.visible = false
+	left.add_child(_bar_text)
 
-	# Borderless full screen (user, 2026-12-05), so the window has no close
-	# button: a quiet Quit, top left. (Not Esc: it would quit mid-typing.)
-	var quit := _button("Quit", func(): get_tree().quit(), 12, true)
-	quit.position = Vector2(8, 8)
-	add_child(quit)
+	# Middle: three strips, or one page over all three.
+	var mid := Control.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.size_flags_stretch_ratio = 0.70
+	row.add_child(mid)
+	_strips = VBoxContainer.new()
+	_strips.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_strips.add_theme_constant_override("separation", 12)
+	mid.add_child(_strips)
+	for ratio in [1.0, 4.0, 1.0]:
+		var strip := PanelContainer.new()
+		strip.add_theme_stylebox_override("panel", _box_style(BG, LINE, 1))
+		strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		strip.size_flags_stretch_ratio = ratio
+		_strips.add_child(strip)
+		if ratio > 1.0:
+			var centre := CenterContainer.new()
+			strip.add_child(centre)
+			_box = VBoxContainer.new()
+			_box.custom_minimum_size = Vector2(420, 0)
+			_box.add_theme_constant_override("separation", 10)
+			centre.add_child(_box)
+	_page = PanelContainer.new()
+	_page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_page.add_theme_stylebox_override("panel", _box_style(BG, FG, 1, 22))
+	_page.visible = false
+	mid.add_child(_page)
+	var page_v := VBoxContainer.new()
+	page_v.add_theme_constant_override("separation", 14)
+	_page.add_child(page_v)
+	var head := HBoxContainer.new()
+	_page_title = _label("", 22, AMBER)
+	_page_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_page_title)
+	var close := _button("Back", _close_page, FG, 14)
+	close.custom_minimum_size = Vector2(110, 36)
+	head.add_child(close)
+	page_v.add_child(head)
+	var rule := ColorRect.new()
+	rule.color = LINE
+	rule.custom_minimum_size = Vector2(0, 1)
+	page_v.add_child(rule)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page_v.add_child(scroll)
+	_page_box = VBoxContainer.new()
+	_page_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_page_box.add_theme_constant_override("separation", 12)
+	scroll.add_child(_page_box)
 
-	# Top right: who is signed in, and the way out.
-	_account = HBoxContainer.new()
-	_account.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_account.alignment = BoxContainer.ALIGNMENT_END
-	_account.offset_left = -420
-	_account.offset_right = -12
-	_account.offset_top = 8
-	_account.add_theme_constant_override("separation", 10)
-	_account_name = _label("", 13, DIM)
-	_account.add_child(_account_name)
-	_account.add_child(_button("Sign out", func():
-		auth.sign_out()
-		_show_sign_in(), 12, true))
-	_account.visible = false
-	add_child(_account)
+	# Right: the pages, and Quit (borderless full screen has no close box).
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 0.15
+	right.add_theme_constant_override("separation", 12)
+	row.add_child(right)
+	for page in ["account", "manage", "settings"]:
+		var b := _button(page.capitalize(), _open_page.bind(page), FG, 15)
+		b.toggle_mode = true
+		b.custom_minimum_size.y = 52
+		right.add_child(b)
+		_tabs[page] = b
+	var fill := Control.new()
+	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(fill)
+	var quit := _button("Quit", func(): get_tree().quit(), DIM, 14)
+	quit.custom_minimum_size.y = 44
+	right.add_child(quit)
 
 
 func _clear() -> void:
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
-	_play = null
-	_bar = null
 	_status = null
+	_ver = null
+	_home = false
+	_refresh_launch()
 
 
-func _title() -> void:
-	var t := _label("HAZO", 56, TEXT)
+## Logo, title, versions: the home screen and every form start with it.
+func _title(big := true) -> void:
+	if big:
+		var logo := TextureRect.new()
+		logo.texture = _game_logo()
+		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo.custom_minimum_size = Vector2(0, 120)
+		_box.add_child(logo)
+	var t := _label("HAZO", 60 if big else 40, AMBER)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(t)
-	_box.add_child(_spacer(16))
+	_ver = _label("", 13, DIM)
+	_ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_box.add_child(_ver)
+	_show_game_version()
 
 
-func _progress_row() -> void:
-	_bar = ProgressBar.new()
-	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(0, 4)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = PANEL
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = TEXT
-	_bar.add_theme_stylebox_override("background", bg)
-	_bar.add_theme_stylebox_override("fill", fg)
-	_bar.visible = false
-	_box.add_child(_bar)
-	_status = _label("", 13, DIM)
+## The game's own logo, from its source once it's here; the launcher's
+## icon until then.
+func _game_logo() -> Texture2D:
+	if _logo != null:
+		return _logo
+	var path := sync.src.path_join("assets/hazologo.png")
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		if img != null and not img.is_empty():
+			img.resize(256, 256, Image.INTERPOLATE_LANCZOS)
+			_logo = ImageTexture.create_from_image(img)
+			return _logo
+	return load("res://icon.png")
+
+
+func _status_row() -> void:
+	_status = _label("", 13, AMBER)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_box.add_child(_status)
 
 
 func _show_status_only() -> void:
-	if _status != null and _play == null:
+	if _status != null and not _home and _box.get_child_count() > 0:
 		return
 	_clear()
 	_title()
-	_progress_row()
+	_status_row()
 
 
 func _show_main() -> void:
 	_clear()
 	_title()
-	_play = _button("Launch", _on_play, 22)   # "Play" until 2026-12-06 (user)
-	_play.custom_minimum_size.y = 58
-	_play.disabled = not _ready_to_play
-	_box.add_child(_play)
-	_progress_row()
-	_refresh_account()
-
-
-func _refresh_account() -> void:
-	_account.visible = auth.is_signed_in()
-	_account_name.text = auth.display_name
+	if auth.is_signed_in():
+		var who := _label(auth.display_name, 16, FG)
+		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_box.add_child(who)
+	_status_row()
+	_home = true
+	_refresh_launch()
 
 
 # --------------------------------------------------------------- sign in
 func _show_sign_in() -> void:
+	_close_page()
 	_clear()
-	_title()
-	_account.visible = false
+	_title(false)
+	_box.add_child(_spacer(6))
 	_box.add_child(_button("Continue with Google", func():
 		_hook_auth()
 		_set_status("Browser", -1.0)
-		auth.google_sign_in(), 18))
-	_box.add_child(_button("Email", _show_email, 14, true))
-	_progress_row()
+		auth.google_sign_in(), FG, 16))
+	_box.add_child(_button("Email", _show_email, DIM, 14))
+	_status_row()
 
 
 func _show_email() -> void:
 	auth.cancel_google()
 	_clear()
-	_title()
+	_title(false)
 	var email := _field("Email")
 	var password := _field("Password")
 	password.secret = true
@@ -235,22 +379,22 @@ func _show_email() -> void:
 	_box.add_child(email)
 	_box.add_child(password)
 	# The one warning the user asked for (2026-12-05).
-	_box.add_child(_label("⚠  No password reset", 12, WARN))
+	_box.add_child(_label("!  No password reset", 12, AMBER))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var go := func(create: bool):
 		_hook_auth()
 		_set_status("Signing in", -1.0)
 		auth.email_sign_in(self, email.text.strip_edges(), password.text, create)
-	var a := _button("Sign in", go.bind(false), 16)
-	var b := _button("Create", go.bind(true), 16)
+	var a := _button("Sign in", go.bind(false), FG, 15)
+	var b := _button("Create", go.bind(true), FG, 15)
 	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(a)
 	row.add_child(b)
 	_box.add_child(row)
-	_box.add_child(_button("Back", _show_sign_in, 13, true))
-	_progress_row()
+	_box.add_child(_button("Back", _show_sign_in, DIM, 13))
+	_status_row()
 
 
 func _hook_auth() -> void:
@@ -264,7 +408,7 @@ func _on_signed_in() -> void:
 
 
 # ---------------------------------------------------------------- profile
-## Every account needs a username and a display name before Play (user,
+## Every account needs a username and a display name before Launch (user,
 ## 2026-12-05). A saved profile carries an offline launch; without one the
 ## profile screen shows and saving says what is wrong.
 func _ensure_profile() -> void:
@@ -279,9 +423,9 @@ func _ensure_profile() -> void:
 
 
 func _show_profile() -> void:
+	_close_page()
 	_clear()
-	_title()
-	_account.visible = false
+	_title(false)
 	var user := _field("Username  (private)")
 	user.max_length = HazoAuth.USERNAME_MAX
 	# Typing is cleaned as it goes (lower case, a-z 0-9 _), so what you see
@@ -304,60 +448,69 @@ func _show_profile() -> void:
 			_prepare()
 		else:
 			_set_status(why, -2.0)
-	_box.add_child(_button("Continue", save, 18))
+	_box.add_child(_button("Continue", save, AMBER, 16))
 	_box.add_child(_button("Sign out", func():
 		auth.sign_out()
-		_show_sign_in(), 13, true))
-	_progress_row()
+		_show_sign_in(), DIM, 13))
+	_status_row()
 	user.grab_focus.call_deferred()
 
 
 # ---------------------------------------------------------- get the game
 func _prepare() -> void:
+	if _preparing:
+		return
+	_preparing = true
 	_ready_to_play = false
+	if _page_name == "manage":
+		_open_page("manage", true)       # its buttons wait while this runs
 	var r := await sync.update(self)
 	if r == "failed" or (r == "offline" and not sync.installed()):
-		_set_status("Offline" if r == "offline" else "Download failed", -2.0)
+		_end_prepare("Offline" if r == "offline" else "Download failed")
 		_finish_test(1)
 		return
 	var recipe := sync.recipe()
 	if recipe.get("engine", "") != "godot":
-		_set_status("Unknown engine", -2.0)
+		_end_prepare("Unknown engine")
 		_finish_test(1)
 		return
 	engine = EngineGodot.new(str(recipe.get("version", "")), ENGINES_DIR)
+	_game_ver = sync.game_version()
+	_logo = null
 	_show_game_version()
 	engine.progress.connect(_on_progress)
 	if not await engine.ensure(self):
-		_set_status("Engine download failed", -2.0)
+		_end_prepare("Engine download failed")
 		_finish_test(1)
 		return
 	if sync.needs_import():
 		if not await engine.import_project(self, sync.src):
-			_set_status("Compile failed", -2.0)
+			_end_prepare("Compile failed")
 			_finish_test(1)
 			return
 		sync.mark_imported()
 	_ready_to_play = true
-	_set_status("" if r != "offline" else "Offline", -2.0)
-	if _play != null:
-		_play.disabled = false
+	_end_prepare("" if r != "offline" else "Offline")
+	if _home:
+		_show_main()            # the game's own logo, now it's here
 	if _test:
 		_on_play()
 
 
-## "HAZO Δ.3.0   ·   Launcher 0.2", from the game source's project.godot.
+func _end_prepare(message: String) -> void:
+	_preparing = false
+	_set_status(message, -2.0)
+	if _page_name == "manage":
+		_open_page("manage", true)
+
+
+## "HAZO Δ.7.3   ·   Launcher 1.1", from the game source's project.godot.
 func _show_game_version() -> void:
-	var cfg := ConfigFile.new()
-	if _ver == null or cfg.load(sync.src.path_join("project.godot")) != OK:
+	if _ver == null:
 		return
-	var v := str(cfg.get_value("application", "config/version", ""))
-	var p := v.split(".")
-	var stages := {"delta": "Δ", "beta": "β", "alpha": "α", "omega": "Ω"}
-	if p.size() == 3 and stages.has(p[0]):
-		v = "%s.%s.%s" % [stages[p[0]], p[1], p[2]]
-	if not v.is_empty():
-		_ver.text = "HAZO %s   ·   Launcher %s" % [v, HazoVersion.pretty()]
+	var v := HazoVersion.pretty_game(_game_ver)
+	_ver.text = ("HAZO %s   ·   " % v if not v.is_empty() else "") \
+			+ "Launcher " + HazoVersion.pretty()
 
 
 func _on_play() -> void:
@@ -377,9 +530,10 @@ func _on_play() -> void:
 		_finish_test(0 if code == 0 and errors == 0 else 1)
 		return
 	engine.launch(sync.src, env)
-	# Out of the way: the game wants the RAM more than we do.
-	await get_tree().create_timer(1.5).timeout
-	get_tree().quit()
+	if _setting("close_on_launch", true):
+		# Out of the way: the game wants the RAM more than we do.
+		await get_tree().create_timer(1.5).timeout
+		get_tree().quit()
 
 
 func _finish_test(code: int) -> void:
@@ -389,7 +543,7 @@ func _finish_test(code: int) -> void:
 
 
 # ------------------------------------------------------------- feedback
-## fraction: 0..1 bar, -1 busy (bar full width pulsing), -2 no bar.
+## fraction: 0..1 bar, -1 busy (the bar pulses), -2 not busy.
 func _on_progress(fraction: float, label: String) -> void:
 	_set_status(label, fraction)
 
@@ -397,17 +551,314 @@ func _on_progress(fraction: float, label: String) -> void:
 func _set_status(text: String, fraction: float) -> void:
 	if _test and not text.is_empty():
 		print("Launcher: %s %s" % [text, "" if fraction < 0 else "%d%%" % int(fraction * 100)])
-	if _status == null:
+	_busy = fraction > -2.0
+	_pulse = _busy and fraction < 0.0
+	if _busy:
+		_bar_text.text = text + ("\n%d%%" % int(fraction * 100.0) if fraction >= 0.0 else "")
+		_bar.value = fraction * 100.0 if fraction >= 0.0 else 100.0
+		_bar_fill.bg_color = GREEN
+	# Busy words live in the bar; what's left over (errors, "Offline") under
+	# the title.
+	if _status != null:
+		_status.text = "" if _busy else text
+	_refresh_launch()
+
+
+func _refresh_launch() -> void:
+	if _launch == null:
 		return
-	_status.text = text
-	_bar.visible = fraction > -2.0
-	if fraction >= 0.0:
-		_bar.value = fraction * 100.0
-	elif fraction > -2.0:
-		_bar.value = 100.0 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 300.0))
+	# While busy the strip IS the bar: no Launch to press (user, 2026-12-06:
+	# "When updating, remove the play icon").
+	_launch.visible = not _busy
+	_bar.visible = _busy
+	_bar_text.visible = _busy
+	_launch.disabled = not (_ready_to_play and _home)
+	set_process(_busy)
+
+
+func _process(_delta: float) -> void:
+	# Busy with no fraction: the full bar breathes.
+	if _pulse:
+		_bar_fill.bg_color = Color(GREEN, 0.25 + 0.35 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0)))
+
+
+# ------------------------------------------------------------------ pages
+func _open_page(page: String, refresh := false) -> void:
+	if page == _page_name and not refresh:
+		_close_page()
+		return
+	_page_name = page
+	for k in _tabs:
+		(_tabs[k] as Button).set_pressed_no_signal(k == page)
+	for c in _page_box.get_children():
+		_page_box.remove_child(c)
+		c.queue_free()
+	_page_title.text = page.capitalize()
+	match page:
+		"account":
+			_page_account()
+		"manage":
+			_page_manage()
+		"settings":
+			_page_settings()
+	_strips.visible = false
+	_page.visible = true
+
+
+func _close_page() -> void:
+	_page_name = ""
+	for k in _tabs:
+		(_tabs[k] as Button).set_pressed_no_signal(false)
+	if _page != null:
+		_page.visible = false
+		_strips.visible = true
+
+
+func _page_account() -> void:
+	if not auth.is_signed_in():
+		if not auth.available():
+			_page_box.add_child(_label("Guest", 16, DIM))
+			return
+		_page_box.add_child(_label("Not signed in", 16, DIM))
+		_page_box.add_child(_button("Sign in", _show_sign_in, FG, 15, 220))
+		return
+	var name_field := _field("Display name")
+	name_field.text = auth.display_name
+	name_field.max_length = HazoAuth.DISPLAY_MAX
+	name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var msg := _label("", 13, AMBER)
+	var save := _button("Save", Callable(), AMBER, 14, 110)
+	var do_save := func():
+		save.disabled = true
+		msg.text = "..."
+		var why := await auth.change_display_name(self, name_field.text)
+		save.disabled = false
+		msg.text = why if not why.is_empty() else "Saved"
+		name_field.text = auth.display_name
+	save.pressed.connect(do_save)
+	name_field.text_submitted.connect(func(_t): do_save.call())
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	line.add_child(name_field)
+	line.add_child(save)
+	_page_box.add_child(_row("Display name", line))
+	_page_box.add_child(msg)
+	_page_box.add_child(_row("Username", _label(auth.username, 15, FG)))
+	if not auth.email.is_empty():
+		_page_box.add_child(_row("Email", _label(auth.email, 15, FG)))
+	_page_box.add_child(_spacer(10))
+	_page_box.add_child(_button("Sign out", func():
+		# The game stays installed; Launch waits for a profile again.
+		auth.sign_out()
+		_show_sign_in(), RED, 14, 160))
+
+
+## Installs. One today; more will appear when servers run different
+## versions (they update on the weekly wipe), so it is a list.
+func _page_manage() -> void:
+	_page_box.add_child(_label("Game", 13, DIM))
+	if sync.installed():
+		_page_box.add_child(_install_row())
+	else:
+		var none := HBoxContainer.new()
+		none.add_child(_label("Not installed", 15, DIM))
+		var fill := Control.new()
+		fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		none.add_child(fill)
+		var install := _button("Install", _prepare, GREEN, 14, 120)
+		install.disabled = _preparing
+		none.add_child(install)
+		_page_box.add_child(none)
+	_page_box.add_child(_spacer(8))
+	_page_box.add_child(_label("Engines", 13, DIM))
+	var engines_dir := ProjectSettings.globalize_path(ENGINES_DIR)
+	var found := false
+	var folders := DirAccess.get_directories_at(engines_dir) \
+			if DirAccess.dir_exists_absolute(engines_dir) else PackedStringArray()
+	for e in folders:
+		found = true
+		_page_box.add_child(_engine_row(engines_dir.path_join(e), e))
+	if not found:
+		_page_box.add_child(_label("None", 15, DIM))
+
+
+func _install_row() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	var v := sync.game_version()
+	var name := _label("HAZO " + (HazoVersion.pretty_game(v) if not v.is_empty() else "?"), 17, FG)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(name)
+	var size := _label("", 13, DIM)
+	line.add_child(size)
+	_measure(sync.dir, size)
+	box.add_child(line)
+	var path := _label(sync.dir, 12, DIM)
+	path.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	path.clip_text = true
+	box.add_child(path)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	buttons.add_child(_button("Open folder", func(): OS.shell_open(sync.dir), FG, 13, 150))
+	var repair := _button("Repair", func():
+		_wipe(sync.dir, true), FG, 13, 120)
+	repair.disabled = _preparing
+	buttons.add_child(repair)
+	var remove := _confirm_button("Remove", func(): _wipe(sync.dir, false), 120)
+	remove.disabled = _preparing
+	buttons.add_child(remove)
+	box.add_child(buttons)
+	return box
+
+
+func _engine_row(path: String, folder: String) -> Control:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	var name := _label(folder.replace("godot-", "Godot "), 15, FG)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(name)
+	var size := _label("", 13, DIM)
+	line.add_child(size)
+	_measure(path, size)
+	var wanted := str(sync.recipe().get("version", ""))
+	if folder == "godot-" + wanted:
+		var used := _label("in use", 13, GREEN)
+		used.custom_minimum_size.x = 120
+		used.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.add_child(used)
+	else:
+		var remove := _confirm_button("Remove", func():
+			_wipe(path, false), 120)
+		remove.disabled = _preparing
+		line.add_child(remove)
+	return line
+
+
+## Size of a folder, filled in when counted (off the main thread).
+func _measure(path: String, into: Label) -> void:
+	var t := Thread.new()
+	t.start(GameSync.tree_size.bind(path))
+	while t.is_alive():
+		await get_tree().process_frame
+	var bytes: int = t.wait_to_finish()
+	if is_instance_valid(into):
+		into.text = String.humanize_size(bytes)
+
+
+## Deletes a folder off the main thread. `reinstall`: then fetch it again.
+func _wipe(path: String, reinstall: bool) -> void:
+	if _preparing:
+		return
+	_preparing = true
+	if path == sync.dir:
+		_ready_to_play = false
+		sync.forget()
+	_set_status("Removing", -1.0)
+	var t := Thread.new()
+	t.start(GameSync.remove_tree.bind(path))
+	while t.is_alive():
+		await get_tree().process_frame
+	t.wait_to_finish()
+	_preparing = false
+	_set_status("", -2.0)
+	if reinstall:
+		_prepare()
+	if _page_name == "manage":
+		_open_page("manage", true)
+
+
+## Asks once, in place: the button turns red and must be pressed again.
+func _confirm_button(text: String, action: Callable, width: int) -> Button:
+	var b := _button(text, Callable(), FG, 13, width)
+	var armed := [false]
+	b.pressed.connect(func():
+		if armed[0]:
+			action.call()
+		else:
+			armed[0] = true
+			b.text = "Sure?"
+			_accent(b, RED))
+	b.focus_exited.connect(func():
+		armed[0] = false
+		b.text = text
+		_accent(b, FG))
+	return b
+
+
+func _page_settings() -> void:
+	_page_box.add_child(_toggle("Close on launch", "close_on_launch", true, Callable()))
+	_page_box.add_child(_toggle("Full screen", "fullscreen", true, func(_v): _apply_window()))
+	_page_box.add_child(_toggle("Check for launcher updates", "check_updates", true, Callable()))
+
+
+## "[x] Label": a checkbox the terminal way.
+func _toggle(text: String, key: String, default: bool, on_change: Callable) -> Button:
+	var b := _button("", Callable(), FG, 15)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(0, 44)
+	var show := func():
+		b.text = ("[x]  " if _setting(key, default) else "[ ]  ") + text
+	show.call()
+	b.pressed.connect(func():
+		var v: bool = not _setting(key, default)
+		_settings.set_value("launcher", key, v)
+		_settings.save(SETTINGS)
+		show.call()
+		if on_change.is_valid():
+			on_change.call(v))
+	return b
+
+
+func _setting(key: String, default: Variant) -> Variant:
+	return _settings.get_value("launcher", key, default)
+
+
+func _apply_window() -> void:
+	if _setting("fullscreen", true):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		var screen := DisplayServer.window_get_current_screen()
+		var area := DisplayServer.screen_get_usable_rect(screen)
+		var size := Vector2i(mini(1280, area.size.x), mini(760, area.size.y))
+		DisplayServer.window_set_size(size)
+		DisplayServer.window_set_position(area.position + (area.size - size) / 2)
 
 
 # --------------------------------------------------------------- widgets
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(FONTS)
+	t.default_font = f
+	t.default_font_size = 15
+	t.set_color("font_color", "Label", FG)
+	t.set_stylebox("normal", "LineEdit", _box_style(BG, DIM, 1, 10))
+	t.set_stylebox("focus", "LineEdit", _box_style(Color(0, 0, 0, 0), FG, 1, 10))
+	t.set_stylebox("read_only", "LineEdit", _box_style(BG, LINE, 1, 10))
+	t.set_color("font_color", "LineEdit", FG)
+	t.set_color("caret_color", "LineEdit", FG)
+	t.set_color("font_placeholder_color", "LineEdit", DIM)
+	t.set_color("selection_color", "LineEdit", Color(1, 1, 1, 0.3))
+	t.set_stylebox("scroll", "VScrollBar", _box_style(BG, BG, 0, 0))
+	t.set_stylebox("grabber", "VScrollBar", _box_style(DIM, DIM, 0, 2))
+	t.set_stylebox("grabber_highlight", "VScrollBar", _box_style(FG, FG, 0, 2))
+	t.set_stylebox("grabber_pressed", "VScrollBar", _box_style(FG, FG, 0, 2))
+	return t
+
+
+func _box_style(bg: Color, border: Color, width: int, pad := 12) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(width)
+	s.set_content_margin_all(pad)
+	s.anti_aliasing = false
+	return s
+
+
 func _label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -422,36 +873,53 @@ func _spacer(h: int) -> Control:
 	return c
 
 
-func _button(text: String, on_press: Callable, size := 16, flat := false) -> Button:
+## Outlined in `color`; hover and pressed fill with it and the text goes
+## black - a terminal's inverse video.
+func _button(text: String, on_press: Callable, color := FG, size := 15, width := 0) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.flat = flat
+	b.custom_minimum_size = Vector2(width, 46)
 	b.add_theme_font_size_override("font_size", size)
-	if not flat:
-		b.custom_minimum_size = Vector2(0, 46)
-		var n := StyleBoxFlat.new()
-		n.bg_color = PANEL
-		n.set_corner_radius_all(6)
-		var h := n.duplicate()
-		h.bg_color = PANEL.lightened(0.12)
-		var d := n.duplicate()
-		d.bg_color = PANEL.darkened(0.25)
-		b.add_theme_stylebox_override("normal", n)
-		b.add_theme_stylebox_override("hover", h)
-		b.add_theme_stylebox_override("pressed", h)
-		b.add_theme_stylebox_override("disabled", d)
-		b.add_theme_color_override("font_color", TEXT)
-		b.add_theme_color_override("font_disabled_color", DIM)
-	else:
-		b.add_theme_color_override("font_color", DIM)
-		b.add_theme_color_override("font_hover_color", TEXT)
-	b.pressed.connect(on_press)
+	b.focus_mode = Control.FOCUS_ALL
+	_accent(b, color)
+	if width > 0:
+		# A set width means "this wide", not "fill the row".
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	if on_press.is_valid():
+		b.pressed.connect(on_press)
 	return b
+
+
+func _accent(b: Button, color: Color) -> void:
+	b.add_theme_stylebox_override("normal", _box_style(BG, color, 1))
+	b.add_theme_stylebox_override("hover", _box_style(color, color, 1))
+	b.add_theme_stylebox_override("pressed", _box_style(color, color, 1))
+	b.add_theme_stylebox_override("hover_pressed", _box_style(color.lightened(0.15), color, 1))
+	b.add_theme_stylebox_override("disabled", _box_style(BG, Color(color, 0.25), 1))
+	b.add_theme_stylebox_override("focus", _box_style(Color(0, 0, 0, 0), color, 2))
+	b.add_theme_color_override("font_color", color)
+	b.add_theme_color_override("font_focus_color", color)
+	b.add_theme_color_override("font_hover_color", BG)
+	b.add_theme_color_override("font_pressed_color", BG)
+	b.add_theme_color_override("font_hover_pressed_color", BG)
+	b.add_theme_color_override("font_disabled_color", Color(color, 0.3))
 
 
 func _field(placeholder: String) -> LineEdit:
 	var e := LineEdit.new()
 	e.placeholder_text = placeholder
-	e.custom_minimum_size = Vector2(0, 40)
+	e.custom_minimum_size = Vector2(0, 42)
 	e.add_theme_font_size_override("font_size", 15)
 	return e
+
+
+## A labelled line on a page: name left, value right.
+func _row(name: String, value: Control) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 14)
+	var l := _label(name, 14, DIM)
+	l.custom_minimum_size = Vector2(170, 0)
+	line.add_child(l)
+	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(value)
+	return line
