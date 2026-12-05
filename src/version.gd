@@ -1,41 +1,42 @@
-## HAZO's version: STAGE.X.Y, e.g. "delta.0.0".
+## The LAUNCHER's version: plain MAJOR.MINOR[.PATCH], starting at 0.1
+## (user, 2026-12-05). The game's stages (Δ/β/α/Ω, delta.X.Y) are about the
+## game; the launcher doesn't go through them.
 ##
-## DESIGN.md §10.1. Four stages, in order, shown as Greek letters:
-##   delta (Δ) - main features going in;
-##   beta  (β) - wider release, early access;
-##   alpha (α) - full release;
-##   omega (Ω) - the whole designed scope: every biome, every feature.
-## X goes up on a major update, Y on a minor one. A new stage starts at .0.0.
+## Launcher delta.0.0 - the first release - used the game's scheme. It can
+## only read a manifest "latest" of the form stage.X.Y, so every manifest
+## also carries LEGACY_LATEST, which that build sees as newer than itself and
+## updates from. New launchers read "version" instead (tools/release.sh).
 ##
-## The single source of truth is `application/config/version` in
-## project.godot. The launcher, the menu and the multiplayer handshake all
-## read it from there, so bumping a version is one edit.
+## Source of truth: `application/config/version` in project.godot.
 class_name HazoVersion
 extends RefCounted
 
-const STAGES := ["delta", "beta", "alpha", "omega"]
-## How each stage is shown to players: Δ.0.0 (DESIGN.md §10.1).
-const SYMBOLS := ["Δ", "β", "α", "Ω"]
+## What delta.0.0 launchers read. Never changes: any newer-looking value
+## makes them update to whatever builds the manifest lists.
+const LEGACY_LATEST := "delta.0.1"
 
 
-## The running build's version string.
 static func current() -> String:
-	return str(ProjectSettings.get_setting("application/config/version", "delta.0.0"))
+	return str(ProjectSettings.get_setting("application/config/version", "0.1"))
 
 
-## [stage index, x, y], or [] if `v` is not a valid version.
+## [major, minor, patch], or [] if `v` is not a version.
 static func parse(v: String) -> Array:
-	var parts := v.strip_edges().to_lower().split(".")
-	if parts.size() != 3:
+	var parts := v.strip_edges().split(".")
+	if parts.size() < 2 or parts.size() > 3:
 		return []
-	var stage := STAGES.find(parts[0])
-	if stage < 0 or not parts[1].is_valid_int() or not parts[2].is_valid_int():
-		return []
-	return [stage, parts[1].to_int(), parts[2].to_int()]
+	var out := []
+	for s in parts:
+		if not s.is_valid_int() or s.to_int() < 0:
+			return []
+		out.append(s.to_int())
+	if out.size() == 2:
+		out.append(0)
+	return out
 
 
-## <0 if a is older than b, 0 if equal, >0 if newer. Invalid versions sort
-## oldest, so a garbled manifest can never force an "update" onto anyone.
+## <0 older, 0 equal, >0 newer. Invalid versions sort oldest, so a garbled
+## manifest can never force an "update" onto anyone.
 static func compare(a: String, b: String) -> int:
 	var pa := parse(a)
 	var pb := parse(b)
@@ -47,18 +48,12 @@ static func compare(a: String, b: String) -> int:
 	return 0
 
 
-## Numeric form for places that only take digits (Windows file version,
-## macOS CFBundleShortVersionString): delta.0.3 -> "0.0.3".
+## Three numbers, for Windows file versions and macOS bundle versions.
 static func numeric(v: String) -> String:
 	var p := parse(v)
-	if p.is_empty():
-		return "0.0.0"
-	return "%d.%d.%d" % p
+	return "0.0.0" if p.is_empty() else "%d.%d.%d" % p
 
 
-## "Δ.0.0" - how the version is shown to players.
+## How it is shown: as written ("0.1").
 static func pretty(v: String = current()) -> String:
-	var p := parse(v)
-	if p.is_empty():
-		return v
-	return "%s.%d.%d" % [SYMBOLS[p[0]], p[1], p[2]]
+	return v

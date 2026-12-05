@@ -106,10 +106,12 @@ func _on_manifest(result: int, code: int, _headers: PackedStringArray,
 		_to(State.OFFLINE, "Offline")
 		return
 	var m = JSON.parse_string(body.get_string_from_utf8())
-	if not (m is Dictionary) or HazoVersion.parse(str(m.get("latest", ""))).is_empty():
+	# "version", not "latest": "latest" is the legacy field kept for
+	# delta.0.0 launchers (HazoVersion.LEGACY_LATEST).
+	if not (m is Dictionary) or HazoVersion.parse(str(m.get("version", ""))).is_empty():
 		_to(State.OFFLINE, "Offline")
 		return
-	latest = str(m["latest"])
+	latest = str(m["version"])
 	page_url = str(m.get("page", RELEASES_PAGE))
 	if HazoVersion.compare(latest, HazoVersion.current()) <= 0:
 		_to(State.UP_TO_DATE, "")

@@ -6,7 +6,7 @@
 #   tools/release.sh            build + package + manifest into build/dist
 #   tools/release.sh --publish  ...then release, then push manifest.json
 #
-# Bump config/version in project.godot first (delta.X.Y, shown as Δ.X.Y).
+# Bump config/version in project.godot first (0.1, 0.2, ... 1.0; src/version.gd).
 #
 # Downloads, named so the right one is obvious:
 #   HAZO-Launcher-<v>-windows-x64.zip          most Windows PCs
@@ -23,12 +23,14 @@ PUBLISH=0
 [ "${1:-}" = "--publish" ] && PUBLISH=1
 
 VERSION=$(sed -nE 's/^config\/version="(.*)"/\1/p' project.godot)
-[[ "$VERSION" =~ ^(delta|beta|alpha|omega)\.[0-9]+\.[0-9]+$ ]] || { echo "bad version '$VERSION'" >&2; exit 1; }
-STAGE=${VERSION%%.*}
-case $STAGE in delta) S=0; SYM=Δ;; beta) S=1; SYM=β;; alpha) S=2; SYM=α;; omega) S=3; SYM=Ω;; esac
-REST=${VERSION#*.}
-NUMERIC="$S.$REST"
-PRETTY="$SYM.$REST"
+# Plain MAJOR.MINOR[.PATCH] from 0.1 on (src/version.gd); the game's stages
+# don't apply to the launcher.
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "bad version '$VERSION'" >&2; exit 1; }
+NUMERIC=$VERSION; [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]] && NUMERIC="$VERSION.0"
+PRETTY=$VERSION
+# What delta.0.0 launchers read (they only understand stage.X.Y): constant,
+# and newer than them, so they update. Must match HazoVersion.LEGACY_LATEST.
+LEGACY_LATEST=delta.0.1
 echo "==> HAZO Launcher $PRETTY ($VERSION)"
 
 # Firebase web config, from outside the repo (never committed).
@@ -109,9 +111,9 @@ if ! grep -q "Godot Engine" <<< "$SMOKE" || grep -E "SCRIPT ERROR|^ERROR:" <<< "
 fi
 
 echo "==> manifest"
-python3 - "$VERSION" "$REPO" "$DIST" <<'PY'
+python3 - "$VERSION" "$REPO" "$DIST" "$LEGACY_LATEST" <<'PY'
 import hashlib, json, os, sys, datetime
-version, repo, dist = sys.argv[1:4]
+version, repo, dist, legacy = sys.argv[1:5]
 builds = {}
 for f in sorted(os.listdir(dist)):
     if not f.startswith("HAZO-Launcher-"):
@@ -121,7 +123,7 @@ for f in sorted(os.listdir(dist)):
     builds[key] = {"file": f, "url": f"https://github.com/{repo}/releases/download/{version}/{f}",
                    "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(),
                    "size": os.path.getsize(p)}
-json.dump({"game": "HAZO Launcher", "latest": version,
+json.dump({"game": "HAZO Launcher", "version": version, "latest": legacy,
            "released": datetime.date.today().isoformat(),
            "page": f"https://github.com/{repo}/releases/tag/{version}",
            "builds": builds}, open(os.path.join(dist, "manifest.json"), "w"), indent=2)
