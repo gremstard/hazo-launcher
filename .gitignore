@@ -1,0 +1,6 @@
+.godot/
+build/
+.DS_Store
+# Firebase web config: injected at build time by tools/release.sh from
+# ~/hazo/secrets/firebase.txt, never committed.
+config/firebase.json
