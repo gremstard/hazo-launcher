@@ -1,0 +1,44 @@
+{
+  "game": "HAZO Launcher",
+  "latest": "delta.0.0",
+  "released": "2026-12-05",
+  "page": "https://github.com/gremstard/hazo-launcher/releases/tag/delta.0.0",
+  "builds": {
+    "linux-arm64": {
+      "file": "HAZO-Launcher-delta.0.0-linux-arm64.tar.gz",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-linux-arm64.tar.gz",
+      "sha256": "c24be680184bd91d97eb7310abda2389ba68d37126eb2f42c45f0856e758f383",
+      "size": 27850816
+    },
+    "linux-x64": {
+      "file": "HAZO-Launcher-delta.0.0-linux-x64.tar.gz",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-linux-x64.tar.gz",
+      "sha256": "7ce652d6b0fdedd5e861311f54773a6628b37559ce6ebe08951628debb42f0a2",
+      "size": 28686342
+    },
+    "macos-apple-silicon": {
+      "file": "HAZO-Launcher-delta.0.0-macos-apple-silicon.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-macos-apple-silicon.zip",
+      "sha256": "7ecb2340b8cdcda0abc95572436dc3ea3ce76e6b36c801206f322446e32776d2",
+      "size": 28977913
+    },
+    "macos-intel": {
+      "file": "HAZO-Launcher-delta.0.0-macos-intel.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-macos-intel.zip",
+      "sha256": "71246109285f1d65129939e95a4d6db768501a79aa2b6c8396c9abdc524a4419",
+      "size": 32406607
+    },
+    "windows-arm64": {
+      "file": "HAZO-Launcher-delta.0.0-windows-arm64.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-windows-arm64.zip",
+      "sha256": "60ac7b0d118f274011dde8262b4ae57748a71f683ceefb5ae2754939a49611fc",
+      "size": 29379187
+    },
+    "windows-x64": {
+      "file": "HAZO-Launcher-delta.0.0-windows-x64.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/delta.0.0/HAZO-Launcher-delta.0.0-windows-x64.zip",
+      "sha256": "5450e39b38681ef9ef735c35fb353d70a3233cf8d70c5e055f98785b7845df23",
+      "size": 38369178
+    }
+  }
+}
