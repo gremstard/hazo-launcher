@@ -1,5 +1,5 @@
 ## The LAUNCHER's version: plain MAJOR.MINOR[.PATCH], starting at 0.1
-## (user, 2026-12-05). The game's stages (Δ/β/α/Ω, delta.X.Y) are about the
+## (user, 2026-12-05). The game's stages (Δ/α/γ/Ω, delta.X.Y) are about the
 ## game; the launcher doesn't go through them.
 ##
 ## Launcher delta.0.0 - the first release - used the game's scheme. It can
@@ -63,7 +63,7 @@ static func pretty(v: String = current()) -> String:
 ## HazoVersion.pretty, which the launcher doesn't have).
 static func pretty_game(v: String) -> String:
 	var p := v.split(".")
-	var stages := {"delta": "Δ", "beta": "β", "alpha": "α", "omega": "Ω"}
+	var stages := {"delta": "Δ", "alpha": "α", "gamma": "γ", "omega": "Ω"}
 	if p.size() == 3 and stages.has(p[0]):
 		return "%s.%s.%s" % [stages[p[0]], p[1], p[2]]
 	return v

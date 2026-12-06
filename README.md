@@ -1,6 +1,6 @@
 # HAZO Launcher
 
-**[Download → Releases](https://github.com/gremstard/hazo-launcher/releases/latest)**
+**[Download → Releases](https://github.com/gremstard/hazo-launcher/releases/latest)** · About HAZO, guides and updates: **[hazo.web.app](https://hazo.web.app)**
 
 | your computer | file |
 |---|---|
