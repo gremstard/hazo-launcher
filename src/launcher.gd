@@ -86,6 +86,9 @@ func _ready() -> void:
 	if shot.has("shot"):
 		_take_shot(shot)
 		return
+	# Option (Alt) held as it opens: straight into the game, offline.
+	if not _test and _offline_boot():
+		return
 	if not _test:
 		_apply_window()
 	if _test:
@@ -98,6 +101,54 @@ func _ready() -> void:
 	add_child(updater)
 	updater.changed.connect(_on_self_update)
 	_on_self_update()
+
+
+## Offline (user, 2026-12-17: "if you hold option while the launcher opens,
+## it skips the launcher and boots directly, locking you in offline mode (no
+## online, just singleplayer)"). With the game and its engine already here
+## (offline can't download them) the game starts with `-- --offline`, no
+## account passed, and the launcher closes - no update check, no sign-in.
+## Nothing installed yet: the launcher opens as usual.
+func _offline_boot() -> bool:
+	if not _option_held() or not sync.installed() or sync.needs_import():
+		return false
+	var recipe := sync.recipe()
+	if recipe.get("engine", "") != "godot":
+		return false
+	engine = EngineGodot.new(str(recipe.get("version", "")), ENGINES_DIR)
+	if not engine.installed():
+		return false
+	print("Launcher: Option held - starting the game offline")
+	# HAZO_OFFLINE_DRY=1 (tests): say what would start, start nothing.
+	if OS.get_environment("HAZO_OFFLINE_DRY") == "1":
+		print("Launcher: would run %s --path %s -- --offline" % [engine.game_executable(sync.src), sync.src])
+	else:
+		engine.launch(sync.src, {"HAZO_OFFLINE": "1"}, PackedStringArray(["--", "--offline"]))
+	get_tree().quit.call_deferred()
+	return true
+
+
+## Is Option (Alt) down right now? Asked of the system, not of Godot's
+## input: a key held before our window existed sends us no event.
+##   macOS    NSEvent.modifierFlags through JavaScript for Automation
+##   Windows  .NET's Control.ModifierKeys through PowerShell
+##   Linux    no common tool; Godot's own state after the first frames
+func _option_held() -> bool:
+	# HAZO_OFFLINE=1: as if Option were held (tests; Linux without a way to ask).
+	if OS.get_environment("HAZO_OFFLINE") == "1":
+		return true
+	var out := []
+	match OS.get_name():
+		"macOS":
+			if OS.execute("/usr/bin/osascript", ["-l", "JavaScript", "-e",
+					"ObjC.import('AppKit'); $.NSEvent.modifierFlags"], out) == 0 and not out.is_empty():
+				return (int(str(out[0]).strip_edges()) & (1 << 19)) != 0      # NSEventModifierFlagOption
+		"Windows":
+			if OS.execute("powershell", ["-NoProfile", "-Command",
+					"Add-Type -AssemblyName System.Windows.Forms; [int][System.Windows.Forms.Control]::ModifierKeys"],
+					out) == 0 and not out.is_empty():
+				return (int(str(out[0]).strip_edges()) & 0x40000) != 0         # Keys.Alt
+	return Input.is_key_pressed(KEY_ALT)
 
 
 ## Dev: `--windowed -- --shot=<png> --screen=NAME` draws a screen, saves it
