@@ -1,45 +1,45 @@
 {
   "game": "HAZO Launcher",
-  "version": "1.2",
+  "version": "1.3",
   "latest": "delta.0.1",
   "released": "2026-12-17",
-  "page": "https://github.com/gremstard/hazo-launcher/releases/tag/1.2",
+  "page": "https://github.com/gremstard/hazo-launcher/releases/tag/1.3",
   "builds": {
     "linux-arm64": {
-      "file": "HAZO-Launcher-1.2-linux-arm64.tar.gz",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.2/HAZO-Launcher-1.2-linux-arm64.tar.gz",
-      "sha256": "45bbf4fa090bcada4c848ed8a2d63f070b386a582496da21c767b7b4bf97ffb4",
-      "size": 27877174
+      "file": "HAZO-Launcher-1.3-linux-arm64.tar.gz",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.3/HAZO-Launcher-1.3-linux-arm64.tar.gz",
+      "sha256": "d73b72930df81aa095f8a7c2b55811678dbdc9d44de3f86fd44699cbdf220077",
+      "size": 27877154
     },
     "linux-x64": {
-      "file": "HAZO-Launcher-1.2-linux-x64.tar.gz",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.2/HAZO-Launcher-1.2-linux-x64.tar.gz",
-      "sha256": "f208c9125e6d91ddc6057818fcda92c611a70f385a24447340314739919306f8",
-      "size": 28713310
+      "file": "HAZO-Launcher-1.3-linux-x64.tar.gz",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.3/HAZO-Launcher-1.3-linux-x64.tar.gz",
+      "sha256": "12ec64b220407cf68d57519bcca9f3383b321f26517cf00fdd34d82c7ebcc9eb",
+      "size": 28713261
     },
     "macos-apple-silicon": {
-      "file": "HAZO-Launcher-1.2-macos-apple-silicon.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.2/HAZO-Launcher-1.2-macos-apple-silicon.zip",
-      "sha256": "67aba5446a7a24e0b05832acf01cbcfc0d11b62eef2d5a0fc7aea5af47ab109f",
-      "size": 29038602
+      "file": "HAZO-Launcher-1.3-macos-apple-silicon.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.3/HAZO-Launcher-1.3-macos-apple-silicon.zip",
+      "sha256": "d84f44d722006d6be607fd90cdcbd12ec9da3289a12463564d6630ea08fb827a",
+      "size": 29038561
     },
     "macos-intel": {
-      "file": "HAZO-Launcher-1.2-macos-intel.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.2/HAZO-Launcher-1.2-macos-intel.zip",
-      "sha256": "fdaf59bbc26e7c0b1b70a5e735c52e3c2e59749d67e9d6f50a6a5a5267a34dfe",
-      "size": 32467303
+      "file": "HAZO-Launcher-1.3-macos-intel.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.3/HAZO-Launcher-1.3-macos-intel.zip",
+      "sha256": "7903dcf71a0e483cbba482c0fbe8f8667aedcd75f6fb81aa3e0360664403acc1",
+      "size": 32467273
     },
     "windows-arm64": {
-      "file": "HAZO-Launcher-1.2-windows-arm64.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.2/HAZO-Launcher-1.2-windows-arm64.zip",
-      "sha256": "6672fb151c86435179d8606a6b91b83895321d2f3a04d5bea54ecb82d562f81f",
-      "size": 29415715
+      "file": "HAZO-Launcher-1.3-windows-arm64.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.3/HAZO-Launcher-1.3-windows-arm64.zip",
+      "sha256": "6f18ec8346188dacd9f61091f8f8b9b5f25e886d1a9a45ea2a684a650a354c4a",
+      "size": 29415667
     },
     "windows-x64": {
-      "file": "HAZO-Launcher-1.2-windows-x64.zip",
-      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.2/HAZO-Launcher-1.2-windows-x64.zip",
-      "sha256": "c2b1898ad115ade0fec59c6990bef5a400dd9b13936ccd6840bf64df1d9aef97",
-      "size": 38406111
+      "file": "HAZO-Launcher-1.3-windows-x64.zip",
+      "url": "https://github.com/gremstard/hazo-launcher/releases/download/1.3/HAZO-Launcher-1.3-windows-x64.zip",
+      "sha256": "01de018decfa898a0c1158e994696c91cd719682ea79ebe9acd2f75c296f1d60",
+      "size": 38406064
     }
   }
 }
