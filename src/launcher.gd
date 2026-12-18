@@ -128,15 +128,16 @@ func _offline_boot() -> bool:
 	return true
 
 
-## Is Option (Alt; Ctrl on Linux) down right now? Asked of the system, not of Godot's
+## Is Option (Alt; Z on Linux) down right now? Asked of the system, not of Godot's
 ## input: a key held before our window existed sends us no event.
 ##   macOS    NSEvent.modifierFlags through JavaScript for Automation
 ##   Windows  .NET's Control.ModifierKeys through PowerShell
-##   Linux    Ctrl (or Super) instead (user, 2026-12-17: "If on linux there
-##            isn't a way to read ALT, use command or control" - there's no
-##            common one for any key): the X server's keymap through
-##            Python's ctypes and libX11 (X11, and XWayland while an X
-##            window has focus); else Godot's own state
+##   Linux    Z instead (user, 2026-12-17: first "If on linux there isn't a
+##            way to read ALT, use command or control", then "Just do a key
+##            like Z or X"): the X server's keymap through Python's ctypes
+##            and libX11 (X11, and XWayland while an X window has focus);
+##            else Godot's own state. Without Z held it opens online, as
+##            everywhere - HAZO_OFFLINE=1 is only for whoever sets it.
 func _option_held() -> bool:
 	# HAZO_OFFLINE=1: as if Option were held (tests; Linux without a way to ask).
 	if OS.get_environment("HAZO_OFFLINE") == "1":
@@ -153,14 +154,14 @@ func _option_held() -> bool:
 					out) == 0 and not out.is_empty():
 				return (int(str(out[0]).strip_edges()) & 0x40000) != 0         # Keys.Alt
 		"Linux", "FreeBSD":
-			# Control_L 37, Control_R 105, Super_L 133, Super_R 134 (evdev).
+			# Z is X keycode 52 (evdev KEY_Z 44 + 8).
 			var py := "import ctypes\nx = ctypes.cdll.LoadLibrary('libX11.so.6')\n" \
 					+ "x.XOpenDisplay.restype = ctypes.c_void_p\nd = x.XOpenDisplay(None)\n" \
 					+ "k = (ctypes.c_char * 32)()\nx.XQueryKeymap(ctypes.c_void_p(d), k)\nb = bytes(k)\n" \
-					+ "print(int(any(b[c // 8] >> (c % 8) & 1 for c in (37, 105, 133, 134))))"
+					+ "print(int(b[52 // 8] >> (52 % 8) & 1))"
 			if OS.execute("python3", ["-c", py], out) == 0 and not out.is_empty():
 				return str(out[0]).strip_edges() == "1"
-			return Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
+			return Input.is_key_pressed(KEY_Z)
 	return Input.is_key_pressed(KEY_ALT)
 
 
