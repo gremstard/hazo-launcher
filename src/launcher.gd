@@ -56,6 +56,8 @@ var _settings := ConfigFile.new()
 
 # The frame.
 var _launch: Button
+## Launch was pressed: the game is starting, nothing more starts it.
+var _launched := false
 var _bar: ProgressBar
 var _bar_fill: StyleBoxFlat
 var _bar_text: Label
@@ -579,8 +581,14 @@ func _show_game_version() -> void:
 
 
 func _on_play() -> void:
-	if not _ready_to_play:
+	if not _ready_to_play or _launched:
 		return
+	# Once only (user, 2026-12-20: "for some reason two hazo's booted up"):
+	# the launcher stays open 1.5 s after Launch, and a second click or a
+	# double-click in that time started a second game.
+	_launched = true
+	if _launch != null:
+		_launch.disabled = true
 	var env := auth.game_env() if auth.is_signed_in() else {}
 	if _test:
 		print("Launcher: starting the game headless")
@@ -599,6 +607,12 @@ func _on_play() -> void:
 		# Out of the way: the game wants the RAM more than we do.
 		await get_tree().create_timer(1.5).timeout
 		get_tree().quit()
+	else:
+		# Staying open: Launch works again once this game has had time to
+		# come up, for a second game on purpose.
+		await get_tree().create_timer(5.0).timeout
+		_launched = false
+		_refresh_launch()
 
 
 func _finish_test(code: int) -> void:
@@ -637,7 +651,7 @@ func _refresh_launch() -> void:
 	_launch.visible = not _busy
 	_bar.visible = _busy
 	_bar_text.visible = _busy
-	_launch.disabled = not (_ready_to_play and _home)
+	_launch.disabled = not (_ready_to_play and _home) or _launched
 	set_process(_busy)
 
 
